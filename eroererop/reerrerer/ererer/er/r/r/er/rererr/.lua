@@ -95,7 +95,7 @@ local THEME_DEFAULTS = {
 	DoubleOutline = false,
 	CloseAnimation = 1,
 	OpenCloseAnimation = true,
-	PopupCurtainMode = "Full",
+	PopupCurtainMode = "Popup",
 	PopupCurtainColor = Color3.fromRGB(14, 13, 20)
 }
 
@@ -830,8 +830,8 @@ local function createPopupController(ctx)
 	-- Позволяет оставить прозрачность всех элементов и самого дропдауна без изменений,
 	-- но полностью скрыть всё, что находится позади открытого попапа.
 	local CURTAIN_Z = 100010
-	local curtainMode = (ctx.THEME.PopupCurtainMode == "Window" or ctx.THEME.PopupCurtainMode == "Popup" or ctx.THEME.PopupCurtainMode == "Off")
-		and ctx.THEME.PopupCurtainMode or "Full"
+	local curtainMode = (ctx.THEME.PopupCurtainMode == "Full" or ctx.THEME.PopupCurtainMode == "Window" or ctx.THEME.PopupCurtainMode == "Off")
+		and ctx.THEME.PopupCurtainMode or "Popup"
 	local curtainShown = false
 	local curtainToken = 0
 
@@ -876,6 +876,7 @@ local function createPopupController(ctx)
 		curtainToken = curtainToken + 1
 		curtainShown = true
 		curtain.Visible = true
+		curtain.ZIndex = CURTAIN_Z
 		curtainCorner.CornerRadius = UDim.new(0,
 			curtainMode == "Window" and (ctx.MainRadius or 0)
 			or (curtainMode == "Popup" and (ctx.ElementRadius or 0) or 0))
@@ -893,6 +894,7 @@ local function createPopupController(ctx)
 				end
 			end
 			if best then
+				curtain.ZIndex = bestZ - 1
 				targetPos = UDim2.new(0, best.AbsolutePosition.X, 0, best.AbsolutePosition.Y)
 				targetSize = UDim2.new(0, best.AbsoluteSize.X, 0, best.AbsoluteSize.Y)
 			end
