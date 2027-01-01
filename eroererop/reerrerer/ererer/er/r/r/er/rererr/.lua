@@ -94,9 +94,7 @@ local THEME_DEFAULTS = {
 	MainOutlineEnabled = false,
 	DoubleOutline = false,
 	CloseAnimation = 1,
-	OpenCloseAnimation = true,
-	PopupCurtainMode = "Popup",
-	PopupCurtainColor = Color3.fromRGB(14, 13, 20)
+	OpenCloseAnimation = true
 }
 
 local function safeClamp(val, minV, maxV)
@@ -826,111 +824,6 @@ local function createPopupController(ctx)
 	local openPopups = {}
 	ctx.Window._openPopups = openPopups
 
-	-- Непрозрачная подложка ("шторка") между основным UI и слоем попапов.
-	-- Позволяет оставить прозрачность всех элементов и самого дропдауна без изменений,
-	-- но полностью скрыть всё, что находится позади открытого попапа.
-	local CURTAIN_Z = 100010
-	local curtainMode = (ctx.THEME.PopupCurtainMode == "Full" or ctx.THEME.PopupCurtainMode == "Window" or ctx.THEME.PopupCurtainMode == "Off")
-		and ctx.THEME.PopupCurtainMode or "Popup"
-	local curtainShown = false
-	local curtainToken = 0
-
-	local curtain = Instance.new("Frame")
-	curtain.Name = "PopupCurtain"
-	curtain.Size = UDim2.fromScale(1, 1)
-	curtain.BorderSizePixel = 0
-	curtain.BackgroundTransparency = 1
-	curtain.Visible = false
-	curtain.Active = true
-	curtain.ZIndex = CURTAIN_Z
-	curtain.Parent = popupContainer
-	ctx.ApplyTheme(curtain, "PopupCurtainColor", "BackgroundColor3")
-	ctx.PopupCurtain = curtain
-
-	local curtainCorner = Instance.new("UICorner")
-	curtainCorner.CornerRadius = UDim.new(0, 0)
-	curtainCorner.Parent = curtain
-
-	local function syncCurtain(shouldShow)
-		if curtainMode == "Off" then
-			curtainShown = false
-			curtain.Visible = false
-			curtain.BackgroundTransparency = 1
-			return
-		end
-
-		if not shouldShow then
-			if not curtainShown then return end
-			curtainShown = false
-			curtainToken = curtainToken + 1
-			local token = curtainToken
-			local fade = ctx.PlayTween(curtain, T_MED, { BackgroundTransparency = 1 })
-			fade.Completed:Once(function()
-				if token == curtainToken and not curtainShown then
-					curtain.Visible = false
-				end
-			end)
-			return
-		end
-
-		curtainToken = curtainToken + 1
-		curtainShown = true
-		curtain.Visible = true
-		curtain.ZIndex = CURTAIN_Z
-		curtainCorner.CornerRadius = UDim.new(0,
-			curtainMode == "Window" and (ctx.MainRadius or 0)
-			or (curtainMode == "Popup" and (ctx.ElementRadius or 0) or 0))
-
-		local targetPos, targetSize
-		if curtainMode == "Window" and ctx.wrapper and ctx.wrapper.Visible then
-			targetPos = UDim2.new(0, ctx.wrapper.AbsolutePosition.X, 0, ctx.wrapper.AbsolutePosition.Y)
-			targetSize = UDim2.new(0, ctx.wrapper.AbsoluteSize.X, 0, ctx.wrapper.AbsoluteSize.Y)
-		elseif curtainMode == "Popup" then
-			local best, bestZ = nil, -1
-			for i = 1, #openPopups do
-				local p = openPopups[i].Popup
-				if p and p.Visible and p.ZIndex > bestZ then
-					best, bestZ = p, p.ZIndex
-				end
-			end
-			if best then
-				curtain.ZIndex = bestZ - 1
-				targetPos = UDim2.new(0, best.AbsolutePosition.X, 0, best.AbsolutePosition.Y)
-				targetSize = UDim2.new(0, best.AbsoluteSize.X, 0, best.AbsoluteSize.Y)
-			end
-		else
-			targetPos = UDim2.new(0, 0, 0, 0)
-			targetSize = UDim2.fromScale(1, 1)
-		end
-		if targetPos and curtain.Position ~= targetPos then curtain.Position = targetPos end
-		if targetSize and curtain.Size ~= targetSize then curtain.Size = targetSize end
-
-		if curtain.BackgroundTransparency > 0.001 then
-			ctx.PlayTween(curtain, T_FAST, { BackgroundTransparency = 0 })
-		end
-	end
-
-	function ctx.SetPopupCurtainMode(mode)
-		if mode ~= "Full" and mode ~= "Window" and mode ~= "Popup" and mode ~= "Off" then
-			return false
-		end
-		curtainMode = mode
-		ctx.THEME.PopupCurtainMode = mode
-		local anyVisible = false
-		for i = 1, #openPopups do
-			if openPopups[i].Popup and openPopups[i].Popup.Visible then
-				anyVisible = true
-				break
-			end
-		end
-		syncCurtain(anyVisible)
-		return true
-	end
-
-	ctx.GetPopupCurtainMode = function()
-		return curtainMode
-	end
-
 	local zCounter = 100000
 	local trackConn = nil
 	local clickGuardedThisInput = false
@@ -998,14 +891,6 @@ local function createPopupController(ctx)
 				end
 			end
 		end
-		local anyVisible = false
-		for i = 1, #openPopups do
-			if openPopups[i].Popup and openPopups[i].Popup.Visible then
-				anyVisible = true
-				break
-			end
-		end
-		syncCurtain(anyVisible)
 		if #openPopups == 0 and trackConn then
 			trackConn:Disconnect()
 			trackConn = nil
@@ -1040,7 +925,6 @@ local function createPopupController(ctx)
 			end
 		end
 		if #openPopups == 0 then
-			syncCurtain(false)
 			if trackConn then
 				trackConn:Disconnect()
 				trackConn = nil
@@ -7843,12 +7727,6 @@ local function populateSettingsTab(ctx)
 		Default = THEME.InternalOutlines,
 		Callback = function(opt) ctx.UpdateInternalOutlines(opt) end
 	})
-	layoutBlock:CreateDropdown({
-		Name = "Popup Curtain",
-		Options = { "Full", "Window", "Popup", "Off" },
-		Default = THEME.PopupCurtainMode,
-		Callback = function(opt) ctx.SetPopupCurtainMode(opt) end
-	})
 	layoutBlock:CreateToggle({
 		Name = "Open/Close Animation",
 		Default = THEME.OpenCloseAnimation,
@@ -10879,7 +10757,6 @@ function Library.CreateWindow(arg1, arg2)
 	}
 
 	function Window:SetThemeOption(key, value)
-		if key == "PopupCurtainMode" then return ctx.SetPopupCurtainMode(value) end
 		if key == "OpenKeybind" then return self:SetOpenKeybind(value) end
 		if key == "RadialKeybind" then return self:SetRadialKeybind(value) end
 		if key == "RadialMenu" or key == "RadialEnabled" then return self:SetRadialEnabled(value == true) end
@@ -10939,14 +10816,6 @@ function Library.CreateWindow(arg1, arg2)
 
 	function Window:SetHUDTransparency(value)
 		return self:SetThemeOption("HUDTransparency", value)
-	end
-
-	function Window:SetPopupCurtainMode(mode)
-		return ctx.SetPopupCurtainMode(mode)
-	end
-
-	function Window:GetPopupCurtainMode()
-		return ctx.GetPopupCurtainMode()
 	end
 
 	searchContainer.Visible = initFlags.SearchBar
