@@ -4184,41 +4184,29 @@ local function createElementBase(ctx, blockContainer, height, strokeKind, bgKey,
 end
 
 local function addSliderIslands(ctx, reg, container, nameLbl, valueBox)
-	local function paint(f, colorKey, transKey)
-		f.BorderSizePixel = 0
-		ctx.ApplyTheme(f, colorKey, "BackgroundColor3")
-		if transKey then ctx.ApplyTheme(f, transKey, "BackgroundTransparency") end
-		local c = Instance.new("UICorner")
-		c.Parent = f
-		ctx.RegisterCorner(c, "Element", -3)
-	end
-
 	local function island(anchorX, offX, textObj)
 		local p = Instance.new("Frame")
 		p.AnchorPoint = Vector2.new(anchorX, 0.5)
 		p.Position = UDim2.new(anchorX, offX, 0.5, 0)
 		p.ZIndex = 3
+		p.BorderSizePixel = 0
 		p.Parent = container
-		paint(p, "Background")
+		ctx.ApplyTheme(p, "Element", "BackgroundColor3")
+		ctx.ApplyTheme(p, "ElementTrans", "BackgroundTransparency")
+		local c = Instance.new("UICorner")
+		c.Parent = p
+		ctx.RegisterCorner(c, "Element")
 
-		for i, keys in ipairs({ { "Card", "CardTrans" }, { "Element", "ElementTrans" } }) do
-			local layer = Instance.new("Frame")
-			layer.Size = UDim2.fromScale(1, 1)
-			layer.ZIndex = i
-			layer.Parent = p
-			paint(layer, keys[1], keys[2])
-		end
-
-		local s = Instance.new("UIStroke")
-		s.Thickness = 1
-		s.Parent = p
-		ctx.ApplyTheme(s, "Outlines", "Color")
+		local stroke = Instance.new("UIStroke")
+		stroke.Thickness = 1
+		stroke.Parent = p
+		ctx.ApplyTheme(stroke, "Outlines", "Color")
 
 		textObj.AnchorPoint = Vector2.new(0, 0)
 		textObj.Position = UDim2.new(0, 6, 0, 0)
 		textObj.Size = UDim2.new(1, -12, 1, 0)
 		textObj.TextXAlignment = Enum.TextXAlignment.Center
-		textObj.ZIndex = 3
+		textObj.ZIndex = 4
 		textObj.Parent = p
 		return p
 	end
@@ -4804,8 +4792,8 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		tint.BorderSizePixel = 0
 		tint.ZIndex = 100000
 		tint.Parent = dropPopup
-		ctx.ApplyTheme(tint, "Element", "BackgroundColor3")
-		ctx.ApplyTheme(tint, "ElementTrans", "BackgroundTransparency")
+		ctx.ApplyTheme(tint, "Background", "BackgroundColor3")
+		tint.BackgroundTransparency = 0
 		local tintCorner = Instance.new("UICorner")
 		tintCorner.Parent = tint
 		ctx.RegisterCorner(tintCorner, "Element")
