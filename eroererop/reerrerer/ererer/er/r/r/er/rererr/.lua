@@ -4786,18 +4786,6 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		dropPopup.Parent = ctx.PopupContainer
 		dropPopup.BackgroundTransparency = 1
 
-		local popupBackdrop = Instance.new("Frame")
-		popupBackdrop.Name = "PopupBackdrop"
-		popupBackdrop.Size = UDim2.fromScale(1, 1)
-		popupBackdrop.BorderSizePixel = 0
-		popupBackdrop.ZIndex = 100000
-		popupBackdrop.Parent = dropPopup
-		ctx.ApplyTheme(popupBackdrop, "Card", "BackgroundColor3")
-		popupBackdrop.BackgroundTransparency = 0
-		local backdropCorner = Instance.new("UICorner")
-		backdropCorner.Parent = popupBackdrop
-		ctx.RegisterCorner(backdropCorner, "Element")
-
 		local tint = Instance.new("Frame")
 		tint.Size = UDim2.fromScale(1, 1)
 		tint.BorderSizePixel = 0
