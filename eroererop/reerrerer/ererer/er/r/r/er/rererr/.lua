@@ -1812,7 +1812,7 @@ local function createKeybindsHUD(ctx, keybindsEnabled)
 				local shortKeyTxt = shortKeys[data.Bind] or tostring(data.Bind)
 				if shortKeyTxt ~= "None" and shortKeyTxt ~= "Unknown" and shortKeyTxt ~= "" then
 					count = count + 1
-					local itemName = uniqueId:match("~[^~]+~([^~]+)$") or uniqueId
+					local itemName = element.Name or uniqueId
 					local isToggle = (element.Type == "Toggle")
 					local isActive = (data.State == true)
 
@@ -4183,6 +4183,164 @@ local function createElementBase(ctx, blockContainer, height, strokeKind, bgKey,
 	return elContainer, stroke
 end
 
+local function addSliderIslands(ctx, reg, container, nameLbl, valueBox)
+	local function paint(f, colorKey, transKey)
+		f.BorderSizePixel = 0
+		ctx.ApplyTheme(f, colorKey, "BackgroundColor3")
+		if transKey then ctx.ApplyTheme(f, transKey, "BackgroundTransparency") end
+		local c = Instance.new("UICorner")
+		c.Parent = f
+		ctx.RegisterCorner(c, "Element", -3)
+	end
+
+	local function island(anchorX, offX, textObj)
+		local p = Instance.new("Frame")
+		p.AnchorPoint = Vector2.new(anchorX, 0.5)
+		p.Position = UDim2.new(anchorX, offX, 0.5, 0)
+		p.ZIndex = 3
+		p.Parent = container
+		paint(p, "Background")
+
+		for i, keys in ipairs({ { "Card", "CardTrans" }, { "Element", "ElementTrans" } }) do
+			local layer = Instance.new("Frame")
+			layer.Size = UDim2.fromScale(1, 1)
+			layer.ZIndex = i
+			layer.Parent = p
+			paint(layer, keys[1], keys[2])
+		end
+
+		local s = Instance.new("UIStroke")
+		s.Thickness = 1
+		s.Parent = p
+		ctx.ApplyTheme(s, "Outlines", "Color")
+
+		textObj.AnchorPoint = Vector2.new(0, 0)
+		textObj.Position = UDim2.new(0, 6, 0, 0)
+		textObj.Size = UDim2.new(1, -12, 1, 0)
+		textObj.TextXAlignment = Enum.TextXAlignment.Center
+		textObj.ZIndex = 3
+		textObj.Parent = p
+		return p
+	end
+
+	local namePill = island(0, 3, nameLbl)
+	local valPill = island(1, -3, valueBox)
+
+	local function textW(o)
+		return math.ceil(TextService:GetTextSize(o.Text, o.TextSize, o.Font, Vector2.new(10000, 100)).X)
+	end
+
+	local function layout()
+		if ctx.IsZooming or not container.Parent then return end
+		local w = container.AbsoluteSize.X / reg.GetScale(container)
+		if w <= 0 then return end
+		local valW = math.clamp(textW(valueBox) + 16, 34, math.max(34, math.floor(w * 0.5)))
+		local nameW = math.min(textW(nameLbl) + 16, math.max(0, w - valW - 12))
+		valPill.Size = UDim2.new(0, valW, 1, -6)
+		namePill.Size = UDim2.new(0, nameW, 1, -6)
+	end
+
+	ctx.TrackConnection(container:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout))
+	ctx.TrackConnection(valueBox:GetPropertyChangedSignal("Text"):Connect(layout))
+	ctx.TrackConnection(valueBox:GetPropertyChangedSignal("Font"):Connect(layout))
+	ctx.TrackConnection(nameLbl:GetPropertyChangedSignal("Font"):Connect(layout))
+	reg.RegisterSync(layout)
+	task.defer(layout)
+end
+
+local function makeArrowBox(ctx, parent, z)
+	local box = Instance.new("Frame")
+	box.Size = UDim2.new(0, 16, 0, 16)
+	box.AnchorPoint = Vector2.new(1, 0.5)
+	box.Position = UDim2.new(1, -4, 0.5, 0)
+	box.BackgroundTransparency = 1
+	box.ZIndex = z
+	box.Parent = parent
+	local c1 = Instance.new("UICorner")
+	c1.Parent = box
+	ctx.RegisterCorner(c1, "Element")
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 1
+	stroke.Parent = box
+	ctx.ApplyTheme(stroke, "Outlines", "Color")
+
+	local fill = Instance.new("Frame")
+	fill.AnchorPoint = Vector2.new(0.5, 0.5)
+	fill.Position = UDim2.fromScale(0.5, 0.5)
+	fill.Size = UDim2.new(0, 0, 0, 0)
+	fill.BorderSizePixel = 0
+	fill.Parent = box
+	ctx.ApplyTheme(fill, "Accent", "BackgroundColor3")
+	local c2 = Instance.new("UICorner")
+	c2.Parent = fill
+	ctx.RegisterCorner(c2, "Element")
+
+	local img = Instance.new("ImageLabel")
+	img.Size = UDim2.new(0, 10, 0, 10)
+	img.AnchorPoint = Vector2.new(0.5, 0.5)
+	img.Position = UDim2.fromScale(0.5, 0.5)
+	img.BackgroundTransparency = 1
+	img.Image = CHEVRON_DOWN_ICON_ID
+	img.ZIndex = 2
+	img.Parent = box
+	ctx.ApplyTheme(img, "TextMuted", "ImageColor3")
+
+	local function setOpen(open, anim)
+		ctx.TweenTheme(stroke, open and "Accent" or "Outlines", "Color", T_FAST)
+		ctx.ApplyTheme(img, open and "Text" or "TextMuted", "ImageColor3")
+		local size = open and UDim2.new(1, -6, 1, -6) or UDim2.new(0, 0, 0, 0)
+		local rot = open and 180 or 0
+		if anim then
+			ctx.PlayTween(fill, open and T_BACK or T_FAST, { Size = size })
+			ctx.PlayTween(img, T_MED, { Rotation = rot })
+		else
+			fill.Size, img.Rotation = size, rot
+		end
+	end
+
+	return box, img, setOpen
+end
+
+local function paintHeader(ctx, lbl, prefix, value, icon, fullText, availW, font)
+	local img = lbl:FindFirstChild("ValIcon")
+	local val = lbl:FindFirstChild("ValText")
+	if not img then
+		img = Instance.new("ImageLabel")
+		img.Name = "ValIcon"
+		img.Size = UDim2.new(0, 16, 0, 16)
+		img.AnchorPoint = Vector2.new(0, 0.5)
+		img.BackgroundTransparency = 1
+		img.ScaleType = Enum.ScaleType.Fit
+		img.Parent = lbl
+		val = Instance.new("TextLabel")
+		val.Name = "ValText"
+		val.BackgroundTransparency = 1
+		val.TextSize = 12
+		val.TextXAlignment = Enum.TextXAlignment.Left
+		val.TextTruncate = Enum.TextTruncate.AtEnd
+		val.Parent = lbl
+		ctx.ApplyTheme(val, "Text", "TextColor3")
+		ctx.ApplyTheme(val, "TextFont", "Font")
+	end
+
+	local show = icon ~= nil and availW > 8
+	img.Visible, val.Visible = show, show
+	if not show then
+		lbl.Text = availW > 8 and truncateTwoDots(fullText, font, 12, availW - 2) or fullText
+		return
+	end
+
+	local shown = truncateTwoDots(prefix, font, 12, availW * 0.6)
+	local pw = shown == "" and 0 or TextService:GetTextSize(shown, 12, font, Vector2.new(10000, 100)).X
+	lbl.Text = shown
+	img.Image = icon
+	img.Position = UDim2.new(0, pw, 0.5, 0)
+	val.Text = value
+	val.Position = UDim2.new(0, pw + 20, 0, 0)
+	val.Size = UDim2.new(1, -(pw + 20), 1, 0)
+end
+
 local function buildDropdownElement(ctx, reg, dropConfig)
 	local rawName = dropConfig.Name
 	local dropName
@@ -4243,16 +4401,9 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 	topBar.Parent = selectedBox
 	ctx.TrackClickGuard(topBar)
 
-	local arrow = Instance.new("ImageLabel")
-	arrow.Size = UDim2.new(0, 14, 0, 14)
-	arrow.AnchorPoint = Vector2.new(1, 0.5)
-	arrow.Position = UDim2.new(1, -10, 0.5, 0)
-	arrow.BackgroundTransparency = 1
-	arrow.Image = CHEVRON_DOWN_ICON_ID
-	arrow.Rotation = 0
-	arrow.ZIndex = 4
-	arrow.Parent = selectedBox
-	ctx.ApplyTheme(arrow, "TextMuted", "ImageColor3")
+	local arrowBox, arrow, setArrow = makeArrowBox(ctx, selectedBox, 4)
+	local setHeaderArrow
+	local pendingSel
 
 	local selectedIcon = Instance.new("ImageLabel")
 	selectedIcon.Size = UDim2.new(0, 16, 0, 16)
@@ -4323,35 +4474,25 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 
 	local function syncHeaderDisplay()
 		local isSel = hasSelectionNow()
-		local rawTxt = getDisplayText()
 		local font = Enum.Font[ctx.THEME.TextFont] or Enum.Font.Gotham
 		local sc = reg.GetScale(selectedBox)
 		local availW = selectedText.AbsoluteSize.X / sc
-		if availW <= 8 then
-			availW = (selectedBox.AbsoluteSize.X / sc) - 42
-		end
+		if availW <= 8 then availW = (selectedBox.AbsoluteSize.X / sc) - 42 end
+		if availW <= 8 then reg.MarkDirty() end
 
-		local dispTxt
-		if availW > 8 then
-			dispTxt = truncateTwoDots(rawTxt, font, 12, availW - 2)
+		local one
+		if isMulti then
+			if #selectedItems == 1 then one = selectedItems[1] end
 		else
-			dispTxt = rawTxt
-			reg.MarkDirty()
+			one = selectedItem
 		end
+		local icon = one and optionIconMap[one]
+		local prefix = hasName and (dropName .. " | ") or ""
 
-		selectedText.Text = dispTxt
 		selectedIcon.Visible = false
-		selectedText.Position = UDim2.new(0, 10, 0, 0)
-		selectedText.Size = UDim2.new(1, -42, 1, 0)
-		ctx.ApplyTheme(selectedText, isSel and "Text" or "TextMuted", "TextColor3")
-		if headerText then
-			headerText.Text = dispTxt
-			ctx.ApplyTheme(headerText, isSel and "Text" or "TextMuted", "TextColor3")
-			if headerIcon then
-				headerIcon.Visible = false
-			end
-			headerText.Position = UDim2.new(0, 10, 0, 0)
-			headerText.Size = UDim2.new(1, -42, 1, 0)
+		for _, lbl in ipairs({ selectedText, headerText }) do
+			paintHeader(ctx, lbl, prefix, one, icon, getDisplayText(), availW, font)
+			ctx.ApplyTheme(lbl, isSel and "Text" or "TextMuted", "TextColor3")
 		end
 	end
 
@@ -4464,8 +4605,8 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 			end
 
 			local closeTween = ctx.PlayTween(dropPopup, T_MED, { Size = UDim2.new(0, lastPopupBoxW, 0, lastPopupBoxH) })
-			ctx.PlayTween(arrow, T_MED, { Rotation = 0 })
-			ctx.PlayTween(headerArrow, T_MED, { Rotation = 0 })
+			setArrow(false, true)
+			setHeaderArrow(false, true)
 			closeTween.Completed:Once(function()
 				if myToken ~= animToken or isOpen then return end
 				isAnimatingPopup = false
@@ -4609,6 +4750,7 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 				ctx.PlayTween(hoverBg, T_FAST, { BackgroundTransparency = 1 })
 			end))
 			table.insert(optionConns, btn.MouseButton1Click:Connect(function()
+			pendingSel = nil
 				if isMulti then
 					local foundIdx = table.find(selectedItems, opt.Name)
 					if foundIdx then
@@ -4654,8 +4796,20 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		dropPopup.Visible = false
 		dropPopup.ZIndex = 100000
 		dropPopup.Parent = ctx.PopupContainer
-		ctx.ApplyTheme(dropPopup, "Element", "BackgroundColor3")
-		ctx.ApplyTheme(dropPopup, "ElementTrans", "BackgroundTransparency")
+		ctx.ApplyTheme(dropPopup, "Background", "BackgroundColor3")
+		dropPopup.BackgroundTransparency = 0
+
+		local tint = Instance.new("Frame")
+		tint.Size = UDim2.fromScale(1, 1)
+		tint.BorderSizePixel = 0
+		tint.ZIndex = 100000
+		tint.Parent = dropPopup
+		ctx.ApplyTheme(tint, "Element", "BackgroundColor3")
+		ctx.ApplyTheme(tint, "ElementTrans", "BackgroundTransparency")
+		local tintCorner = Instance.new("UICorner")
+		tintCorner.Parent = tint
+		ctx.RegisterCorner(tintCorner, "Element")
+		addZ(tint, 0)
 		ctx.TrackClickGuard(dropPopup)
 		popupRecord.Popup = dropPopup
 
@@ -4683,17 +4837,9 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		headerBar.Parent = dropClip
 		addZ(headerBar, 1)
 
-		headerArrow = Instance.new("ImageLabel")
-		headerArrow.Size = UDim2.new(0, 14, 0, 14)
-		headerArrow.AnchorPoint = Vector2.new(1, 0.5)
-		headerArrow.Position = UDim2.new(1, -10, 0.5, 0)
-		headerArrow.BackgroundTransparency = 1
-		headerArrow.Image = CHEVRON_DOWN_ICON_ID
-		headerArrow.Rotation = 0
-		headerArrow.ZIndex = 100002
-		headerArrow.Parent = headerBar
-		ctx.ApplyTheme(headerArrow, "TextMuted", "ImageColor3")
-		addZ(headerArrow, 2)
+		local headerBox
+		headerBox, headerArrow, setHeaderArrow = makeArrowBox(ctx, headerBar, 100002)
+		addZ(headerBox, 2)
 
 		arrowCloseBtn = Instance.new("TextButton")
 		arrowCloseBtn.Size = UDim2.new(0, 32, 1, 0)
@@ -4877,10 +5023,9 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		ctx.RegisterOpenPopup(popupRecord)
 
 		local openTween = ctx.PlayTween(dropPopup, T_MED, { Size = UDim2.new(0, boxW, 0, targetH) })
-		headerArrow.Rotation = 0
-		arrow.Rotation = 0
-		ctx.PlayTween(arrow, T_MED, { Rotation = 180 })
-		ctx.PlayTween(headerArrow, T_MED, { Rotation = 180 })
+		setHeaderArrow(false, false)
+		setHeaderArrow(true, true)
+		setArrow(true, true)
 		openTween.Completed:Once(function()
 			if myToken == animToken and isOpen then
 				isAnimatingPopup = false
@@ -4943,6 +5088,8 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 	end
 	function api:SetOptions(newOpts)
 		ingestOptions(newOpts)
+		if pendingSel then api:Set(pendingSel) end
+		syncHeaderDisplay()
 		if not popupBuilt then
 			popupDirty = true
 			return
@@ -4957,13 +5104,18 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		end
 	end
 	function api:Save()
-		return {
-			Selected = isMulti and selectedItems or selectedItem
-		}
+		if isMulti then return { Selected = table.clone(selectedItems) } end
+		return { Selected = selectedItem or false }
 	end
 	function api:Load(val)
-		if type(val) ~= "table" then return end
-		if val.Selected ~= nil then api:Set(val.Selected) end
+		if type(val) ~= "table" or val.Selected == nil then return end
+		if val.Selected == false then
+			pendingSel = nil
+			api:Set(nil)
+		else
+			pendingSel = val.Selected
+			api:Set(val.Selected)
+		end
 	end
 	reg.RegisterAPI("Dropdown", regName, api)
 	return api
@@ -5077,6 +5229,7 @@ local function buildSliderElement(ctx, reg, slConfig)
 	hitBtn.ZIndex = 4
 	hitBtn.Parent = container
 	ctx.TrackClickGuard(hitBtn)
+	addSliderIslands(ctx, reg, container, label, valueInput)
 
 	local fillVisToken = 0
 	local function applyVisual(val, anim)
@@ -5322,6 +5475,7 @@ local function buildRangeSliderElement(ctx, reg, slConfig)
 	hitBtn.ZIndex = 4
 	hitBtn.Parent = container
 	ctx.TrackClickGuard(hitBtn)
+	addSliderIslands(ctx, reg, container, label, valueInput)
 
 	local visA1, visA2 = minAlpha, maxAlpha
 	local targetA1, targetA2 = minAlpha, maxAlpha
@@ -7255,16 +7409,31 @@ local function buildElementAPI(ctx, blockContainer, bName, bIcon, bSide, tabName
 		end,
 		RegisterAPI = function(elType, elName, api, hasBind)
 			if not bName or not tabName or not elName then return end
-			local uniqueId = tabName .. "~" .. bName .. "~" .. elName
+			local id = tabName .. "~" .. bName .. "~" .. tostring(elName)
 			if isSettings then
-				ctx.Window._themeElements[uniqueId] = { Type = elType, API = api }
+				ctx.Window._themeElements[id] = { Type = elType, API = api }
 				ctx.Window._themeControls[bName .. "~" .. elName] = { Type = elType, API = api }
+				return
+			end
+
+			if reg.Flag then
+				id = "flag~" .. tostring(reg.Flag)
 			else
-				ctx.Window._configElements[uniqueId] = { Type = elType, API = api }
-				if elType == "Keybind" or ((elType == "Toggle" or elType == "Button") and hasBind) then
-					ctx.Window._keybindElements[uniqueId] = { Type = elType, API = api }
+				local base, n = id, 1
+				while ctx.Window._configElements[id] do
+					n += 1
+					id = base .. "#" .. n
 				end
 			end
+
+			local entry = { Type = elType, API = api, Name = tostring(elName) }
+			ctx.Window._configElements[id] = entry
+			if elType == "Keybind" or ((elType == "Toggle" or elType == "Button") and hasBind) then
+				ctx.Window._keybindElements[id] = entry
+			end
+
+			local saved = ctx.Window._pending and ctx.Window._pending[id]
+			if saved ~= nil then task.defer(api.Load, api, saved) end
 		end,
 		RegisterElement = function(name, container)
 			elementCount = elementCount + 1
@@ -7283,18 +7452,28 @@ local function buildElementAPI(ctx, blockContainer, bName, bIcon, bSide, tabName
 		end
 	}
 
-	function BlockObj:CreatePicture(c) return buildPictureElement(ctx, reg, c) end
-	function BlockObj:CreateObject(c) return buildObjectElement(ctx, reg, c) end
-	function BlockObj:CreateButton(c) return buildButtonElement(ctx, reg, c) end
-	function BlockObj:CreateToggle(c) return buildToggleElement(ctx, reg, c) end
-	function BlockObj:CreateInput(c) return buildInputElement(ctx, reg, c) end
-	function BlockObj:CreateDropdown(c) return buildDropdownElement(ctx, reg, c) end
-	function BlockObj:CreateSlider(c) return buildSliderElement(ctx, reg, c) end
-	function BlockObj:CreateRangeSlider(c) return buildRangeSliderElement(ctx, reg, c) end
-	function BlockObj:CreateColorpicker(c) return buildColorpickerElement(ctx, reg, c) end
-	function BlockObj:CreateLabel(t) return buildLabelElement(ctx, reg, t) end
-	function BlockObj:CreateSection(t) return buildSectionElement(ctx, reg, t) end
-	function BlockObj:CreateKeybind(c) return buildKeybindElement(ctx, reg, c, isSettings) end
+	local function withFlag(builder, extra)
+		return function(_, c)
+			local prev = reg.Flag
+			reg.Flag = type(c) == "table" and c.Flag or nil
+			local result = builder(ctx, reg, c, extra)
+			reg.Flag = prev
+			return result
+		end
+	end
+
+	BlockObj.CreatePicture = withFlag(buildPictureElement)
+	BlockObj.CreateObject = withFlag(buildObjectElement)
+	BlockObj.CreateButton = withFlag(buildButtonElement)
+	BlockObj.CreateToggle = withFlag(buildToggleElement)
+	BlockObj.CreateInput = withFlag(buildInputElement)
+	BlockObj.CreateDropdown = withFlag(buildDropdownElement)
+	BlockObj.CreateSlider = withFlag(buildSliderElement)
+	BlockObj.CreateRangeSlider = withFlag(buildRangeSliderElement)
+	BlockObj.CreateColorpicker = withFlag(buildColorpickerElement)
+	BlockObj.CreateLabel = withFlag(buildLabelElement)
+	BlockObj.CreateSection = withFlag(buildSectionElement)
+	BlockObj.CreateKeybind = withFlag(buildKeybindElement, isSettings)
 
 	return BlockObj
 end
@@ -7656,10 +7835,24 @@ local function populateSettingsTab(ctx)
 	})
 
 	local function applyConfigTable(res)
-		for id, val in pairs(res) do
-			if id ~= "_layoutState" and Window._configElements[id] then
-				pcall(function() Window._configElements[id].API:Load(val) end)
-			end
+		Window._pending = res
+		local order = { Dropdown = 1, Toggle = 2 }
+		local ids = {}
+		for id in pairs(res) do
+			if Window._configElements[id] then table.insert(ids, id) end
+		end
+		table.sort(ids, function(a, b)
+			local x = order[Window._configElements[a].Type] or 3
+			local y = order[Window._configElements[b].Type] or 3
+			if x ~= y then return x < y end
+			return a < b
+		end)
+		for _, id in ipairs(ids) do
+			local api = Window._configElements[id].API
+			task.spawn(function()
+				local ok, err = pcall(api.Load, api, res[id])
+				if not ok then warn("Config load error:", id, err) end
+			end)
 		end
 		if type(res._layoutState) == "table" then
 			ctx.ApplyLayoutState(res._layoutState)
@@ -7700,6 +7893,7 @@ local function populateSettingsTab(ctx)
 			end
 			safeMakeFolder(Window.ConfigFolder)
 			local data = {}
+			for id, v in pairs(Window._pending or {}) do data[id] = v end
 			for id, el in pairs(Window._configElements) do
 				local s, sd = pcall(function() return el.API:Save() end)
 				if s and sd ~= nil then data[id] = sd end
