@@ -4192,7 +4192,7 @@ local function addSliderIslands(ctx, reg, container, nameLbl, valueBox)
 		p.BorderSizePixel = 0
 		p.Parent = container
 		ctx.ApplyTheme(p, "Element", "BackgroundColor3")
-		ctx.ApplyTheme(p, "ElementTrans", "BackgroundTransparency")
+		p.BackgroundTransparency = 1
 		local c = Instance.new("UICorner")
 		c.Parent = p
 		ctx.RegisterCorner(c, "Element")
@@ -4792,8 +4792,8 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		tint.BorderSizePixel = 0
 		tint.ZIndex = 100000
 		tint.Parent = dropPopup
-		ctx.ApplyTheme(tint, "Background", "BackgroundColor3")
-		tint.BackgroundTransparency = 0
+		ctx.ApplyTheme(tint, "Element", "BackgroundColor3")
+		ctx.ApplyTheme(tint, "ElementTrans", "BackgroundTransparency")
 		local tintCorner = Instance.new("UICorner")
 		tintCorner.Parent = tint
 		ctx.RegisterCorner(tintCorner, "Element")
