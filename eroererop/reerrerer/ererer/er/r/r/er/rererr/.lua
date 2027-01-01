@@ -4784,7 +4784,7 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		dropPopup.Visible = false
 		dropPopup.ZIndex = 100000
 		dropPopup.Parent = ctx.PopupContainer
-		ctx.ApplyTheme(dropPopup, "Card", "BackgroundColor3")
+		ctx.ApplyTheme(dropPopup, "Background", "BackgroundColor3")
 		dropPopup.BackgroundTransparency = 0
 
 		local tint = Instance.new("Frame")
