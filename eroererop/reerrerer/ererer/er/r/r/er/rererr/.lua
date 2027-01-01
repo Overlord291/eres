@@ -7361,7 +7361,8 @@ local function buildElementAPI(ctx, blockContainer, bName, bIcon, bSide, tabName
 	local elementCount = 2
 	ownerInfo = ownerInfo or {}
 
-	local reg = {
+	local reg
+	reg = {
 		Container = blockContainer,
 		OwnerPage = ownerInfo.OwnerPage,
 		IsEditor = ownerInfo.IsEditor == true,
@@ -7709,7 +7710,14 @@ local function populateSettingsTab(ctx)
 	layoutBlock:CreateToggle({
 		Name = "Radial Menu",
 		Default = ctx.RadialEnabled,
-		Callback = function(s) Window:SetRadialEnabled(s) end
+		Callback = function(s)
+			if Window.SetRadialEnabled then
+				Window:SetRadialEnabled(s)
+			else
+				ctx.RadialEnabled = (s == true)
+				if ctx.MobileRadialBtn then ctx.MobileRadialBtn.Visible = ctx.RadialEnabled end
+			end
+		end
 	})
 	layoutBlock:CreateKeybind({
 		Name = "Radial Menu Keybind",
