@@ -4773,7 +4773,7 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		popupBuilt = true
 
 		local function addZ(obj, offset)
-			table.insert(popupZLayers, { obj = obj, offset = offset + 1 })
+			table.insert(popupZLayers, { obj = obj, offset = offset })
 		end
 
 		dropPopup = Instance.new("Frame")
@@ -4784,12 +4784,13 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		dropPopup.Visible = false
 		dropPopup.ZIndex = 100000
 		dropPopup.Parent = ctx.PopupContainer
-		dropPopup.BackgroundTransparency = 1
+		ctx.ApplyTheme(dropPopup, "Card", "BackgroundColor3")
+		dropPopup.BackgroundTransparency = 0
 
 		local tint = Instance.new("Frame")
 		tint.Size = UDim2.fromScale(1, 1)
 		tint.BorderSizePixel = 0
-		tint.ZIndex = 100001
+		tint.ZIndex = 100000
 		tint.Parent = dropPopup
 		ctx.ApplyTheme(tint, "Element", "BackgroundColor3")
 		ctx.ApplyTheme(tint, "ElementTrans", "BackgroundTransparency")
@@ -4810,7 +4811,7 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		dropClip.BackgroundTransparency = 1
 		dropClip.BorderSizePixel = 0
 		dropClip.GroupTransparency = 0
-		dropClip.ZIndex = 100002
+		dropClip.ZIndex = 100001
 		dropClip.Parent = dropPopup
 		local dcCorner = Instance.new("UICorner")
 		dcCorner.Parent = dropClip
