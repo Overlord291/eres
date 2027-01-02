@@ -94,7 +94,9 @@ local THEME_DEFAULTS = {
 	MainOutlineEnabled = false,
 	DoubleOutline = false,
 	CloseAnimation = 1,
-	OpenCloseAnimation = true
+	OpenCloseAnimation = true,
+	PopupCurtainMode = "Popup",
+	PopupCurtainColor = Color3.fromRGB(14, 13, 20)
 }
 
 local function safeClamp(val, minV, maxV)
@@ -824,6 +826,111 @@ local function createPopupController(ctx)
 	local openPopups = {}
 	ctx.Window._openPopups = openPopups
 
+	-- Непрозрачная подложка ("шторка") между основным UI и слоем попапов.
+	-- Позволяет не трогать прозрачность элементов и самого дропдауна, но скрыть
+	-- всё, что находится позади открытого попапа ("за шторкой ничего").
+	local CURTAIN_Z = 100010
+	local curtainMode = (ctx.THEME.PopupCurtainMode == "Full" or ctx.THEME.PopupCurtainMode == "Window" or ctx.THEME.PopupCurtainMode == "Popup" or ctx.THEME.PopupCurtainMode == "Off")
+		and ctx.THEME.PopupCurtainMode or "Popup"
+	local curtainShown = false
+	local curtainToken = 0
+
+	local curtain = Instance.new("Frame")
+	curtain.Name = "PopupCurtain"
+	curtain.Size = UDim2.fromScale(1, 1)
+	curtain.BorderSizePixel = 0
+	curtain.BackgroundTransparency = 1
+	curtain.Visible = false
+	curtain.Active = true
+	curtain.ZIndex = CURTAIN_Z
+	curtain.Parent = popupContainer
+	ctx.ApplyTheme(curtain, "PopupCurtainColor", "BackgroundColor3")
+	ctx.PopupCurtain = curtain
+
+	local curtainCorner = Instance.new("UICorner")
+	curtainCorner.CornerRadius = UDim.new(0, 0)
+	curtainCorner.Parent = curtain
+
+	local function syncCurtain(shouldShow)
+		if curtainMode == "Off" then
+			curtainShown = false
+			curtain.Visible = false
+			curtain.BackgroundTransparency = 1
+			return
+		end
+
+		if not shouldShow then
+			if not curtainShown then return end
+			curtainShown = false
+			curtainToken = curtainToken + 1
+			local token = curtainToken
+			local fade = ctx.PlayTween(curtain, T_MED, { BackgroundTransparency = 1 })
+			fade.Completed:Once(function()
+				if token == curtainToken and not curtainShown then
+					curtain.Visible = false
+				end
+			end)
+			return
+		end
+
+		curtainToken = curtainToken + 1
+		curtainShown = true
+		curtain.Visible = true
+		curtain.ZIndex = CURTAIN_Z
+		curtainCorner.CornerRadius = UDim.new(0,
+			curtainMode == "Window" and (ctx.MainRadius or 0)
+			or (curtainMode == "Popup" and (ctx.ElementRadius or 0) or 0))
+
+		local targetPos, targetSize
+		if curtainMode == "Window" and ctx.wrapper and ctx.wrapper.Visible then
+			targetPos = UDim2.new(0, ctx.wrapper.AbsolutePosition.X, 0, ctx.wrapper.AbsolutePosition.Y)
+			targetSize = UDim2.new(0, ctx.wrapper.AbsoluteSize.X, 0, ctx.wrapper.AbsoluteSize.Y)
+		elseif curtainMode == "Popup" then
+			local best, bestZ = nil, -1
+			for i = 1, #openPopups do
+				local p = openPopups[i].Popup
+				if p and p.Visible and p.ZIndex > bestZ then
+					best, bestZ = p, p.ZIndex
+				end
+			end
+			if best then
+				curtain.ZIndex = bestZ - 1
+				targetPos = UDim2.new(0, best.AbsolutePosition.X, 0, best.AbsolutePosition.Y)
+				targetSize = UDim2.new(0, best.AbsoluteSize.X, 0, best.AbsoluteSize.Y)
+			end
+		else
+			targetPos = UDim2.new(0, 0, 0, 0)
+			targetSize = UDim2.fromScale(1, 1)
+		end
+		if targetPos and curtain.Position ~= targetPos then curtain.Position = targetPos end
+		if targetSize and curtain.Size ~= targetSize then curtain.Size = targetSize end
+
+		if curtain.BackgroundTransparency > 0.001 then
+			ctx.PlayTween(curtain, T_FAST, { BackgroundTransparency = 0 })
+		end
+	end
+
+	function ctx.SetPopupCurtainMode(mode)
+		if mode ~= "Full" and mode ~= "Window" and mode ~= "Popup" and mode ~= "Off" then
+			return false
+		end
+		curtainMode = mode
+		ctx.THEME.PopupCurtainMode = mode
+		local anyVisible = false
+		for i = 1, #openPopups do
+			if openPopups[i].Popup and openPopups[i].Popup.Visible then
+				anyVisible = true
+				break
+			end
+		end
+		syncCurtain(anyVisible)
+		return true
+	end
+
+	ctx.GetPopupCurtainMode = function()
+		return curtainMode
+	end
+
 	local zCounter = 100000
 	local trackConn = nil
 	local clickGuardedThisInput = false
@@ -891,6 +998,14 @@ local function createPopupController(ctx)
 				end
 			end
 		end
+		local anyVisible = false
+		for i = 1, #openPopups do
+			if openPopups[i].Popup and openPopups[i].Popup.Visible then
+				anyVisible = true
+				break
+			end
+		end
+		syncCurtain(anyVisible)
 		if #openPopups == 0 and trackConn then
 			trackConn:Disconnect()
 			trackConn = nil
@@ -925,6 +1040,7 @@ local function createPopupController(ctx)
 			end
 		end
 		if #openPopups == 0 then
+			syncCurtain(false)
 			if trackConn then
 				trackConn:Disconnect()
 				trackConn = nil
@@ -4183,7 +4299,7 @@ local function createElementBase(ctx, blockContainer, height, strokeKind, bgKey,
 	return elContainer, stroke
 end
 
-local function addSliderIslands(ctx, reg, container, nameLbl, valueBox)
+local function addSliderIslands(ctx, reg, container, nameLbl, valueBox, onLayout)
 	local function island(anchorX, offX, textObj)
 		local p = Instance.new("Frame")
 		p.AnchorPoint = Vector2.new(anchorX, 0.5)
@@ -4192,7 +4308,7 @@ local function addSliderIslands(ctx, reg, container, nameLbl, valueBox)
 		p.BorderSizePixel = 0
 		p.Parent = container
 		ctx.ApplyTheme(p, "Element", "BackgroundColor3")
-		ctx.ApplyTheme(p, "ElementTrans", "BackgroundTransparency")
+		p.BackgroundTransparency = 1
 		local c = Instance.new("UICorner")
 		c.Parent = p
 		ctx.RegisterCorner(c, "Element")
@@ -4226,6 +4342,8 @@ local function addSliderIslands(ctx, reg, container, nameLbl, valueBox)
 		local nameW = math.min(textW(nameLbl) + 16, math.max(0, w - valW - 12))
 		valPill.Size = UDim2.new(0, valW, 1, -6)
 		namePill.Size = UDim2.new(0, nameW, 1, -6)
+		-- Заливка живёт только в промежутке между островами: [3 + nameW, w - 3 - valW].
+		if onLayout then onLayout(w, 3 + nameW, w - 3 - valW) end
 	end
 
 	ctx.TrackConnection(container:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout))
@@ -4773,7 +4891,7 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		popupBuilt = true
 
 		local function addZ(obj, offset)
-			table.insert(popupZLayers, { obj = obj, offset = offset })
+			table.insert(popupZLayers, { obj = obj, offset = offset + 1 })
 		end
 
 		dropPopup = Instance.new("Frame")
@@ -4784,16 +4902,15 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		dropPopup.Visible = false
 		dropPopup.ZIndex = 100000
 		dropPopup.Parent = ctx.PopupContainer
-		ctx.ApplyTheme(dropPopup, "Background", "BackgroundColor3")
-		dropPopup.BackgroundTransparency = 0
+		dropPopup.BackgroundTransparency = 1
 
 		local tint = Instance.new("Frame")
 		tint.Size = UDim2.fromScale(1, 1)
 		tint.BorderSizePixel = 0
-		tint.ZIndex = 100000
+		tint.ZIndex = 100001
 		tint.Parent = dropPopup
-		ctx.ApplyTheme(tint, "Background", "BackgroundColor3")
-		tint.BackgroundTransparency = 0
+		ctx.ApplyTheme(tint, "Element", "BackgroundColor3")
+		ctx.ApplyTheme(tint, "ElementTrans", "BackgroundTransparency")
 		local tintCorner = Instance.new("UICorner")
 		tintCorner.Parent = tint
 		ctx.RegisterCorner(tintCorner, "Element")
@@ -4811,7 +4928,7 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		dropClip.BackgroundTransparency = 1
 		dropClip.BorderSizePixel = 0
 		dropClip.GroupTransparency = 0
-		dropClip.ZIndex = 100001
+		dropClip.ZIndex = 100002
 		dropClip.Parent = dropPopup
 		local dcCorner = Instance.new("UICorner")
 		dcCorner.Parent = dropClip
@@ -5177,8 +5294,29 @@ local function buildSliderElement(ctx, reg, slConfig)
 	end
 
 	local initAlpha = math.clamp((default - min) / span, 0, 1)
-	fillGrad.Offset = getFillOffset(initAlpha)
-	fill.Visible = (initAlpha > 0)
+	local fillTotalW, fillLeft, fillRight = 0, 0, 0
+	local curVisualAlpha = initAlpha
+
+	local function getLocalAlpha(alpha)
+		if fillRight <= fillLeft then return 0 end
+		return math.clamp((alpha * fillTotalW - fillLeft) / (fillRight - fillLeft), 0, 1)
+	end
+
+	local function syncFillGeometry()
+		local w = math.max(0, fillRight - fillLeft)
+		local localAlpha = getLocalAlpha(curVisualAlpha)
+		if w <= 0.5 then
+			fill.Visible = false
+			return
+		end
+		fill.Position = UDim2.new(0, fillLeft, 0, 0)
+		fill.Size = UDim2.new(0, w, 1, 0)
+		fillGrad.Offset = getFillOffset(localAlpha)
+		fill.Visible = (localAlpha > 0)
+	end
+
+	fillGrad.Offset = getFillOffset(0)
+	fill.Visible = false
 
 	local label = Instance.new("TextLabel")
 	label.Size = UDim2.new(1, -68, 1, 0)
@@ -5217,30 +5355,35 @@ local function buildSliderElement(ctx, reg, slConfig)
 	hitBtn.ZIndex = 4
 	hitBtn.Parent = container
 	ctx.TrackClickGuard(hitBtn)
-	addSliderIslands(ctx, reg, container, label, valueInput)
+	addSliderIslands(ctx, reg, container, label, valueInput, function(totalW, left, right)
+		fillTotalW, fillLeft, fillRight = totalW, left, right
+		syncFillGeometry()
+	end)
 
 	local fillVisToken = 0
 	local function applyVisual(val, anim)
 		local alpha = math.clamp((val - min) / span, 0, 1)
 		valueInput.Text = formatVal(val)
+		curVisualAlpha = alpha
 		fillVisToken = fillVisToken + 1
 		local token = fillVisToken
-		local targetOffset = getFillOffset(alpha)
-		if alpha > 0 then
+		local localAlpha = getLocalAlpha(alpha)
+		local targetOffset = getFillOffset(localAlpha)
+		if localAlpha > 0 and fillRight > fillLeft then
 			fill.Visible = true
 		end
 		if anim then
 			local tw = ctx.PlayTween(fillGrad, T_SLIDER, { Offset = targetOffset })
-			if alpha <= 0 then
+			if localAlpha <= 0 then
 				tw.Completed:Once(function()
-					if token == fillVisToken and fill.Parent and math.clamp((currentValue - min) / span, 0, 1) <= 0 then
+					if token == fillVisToken and fill.Parent and getLocalAlpha(math.clamp((currentValue - min) / span, 0, 1)) <= 0 then
 						fill.Visible = false
 					end
 				end)
 			end
 		else
 			fillGrad.Offset = targetOffset
-			fill.Visible = (alpha > 0)
+			fill.Visible = (localAlpha > 0)
 		end
 	end
 
@@ -5385,6 +5528,12 @@ local function buildRangeSliderElement(ctx, reg, slConfig)
 	fillGrad.Rotation = 0
 	fillGrad.Parent = fill
 
+	local fillTotalW, fillLeft, fillRight = 0, 0, 0
+	local function getLocalAlpha(alpha)
+		if fillRight <= fillLeft then return 0 end
+		return math.clamp((alpha * fillTotalW - fillLeft) / (fillRight - fillLeft), 0, 1)
+	end
+
 	local function buildRangeSequence(a1, a2)
 		local eps = 0.0008
 		if a2 <= a1 + 1e-4 then
@@ -5463,14 +5612,19 @@ local function buildRangeSliderElement(ctx, reg, slConfig)
 	hitBtn.ZIndex = 4
 	hitBtn.Parent = container
 	ctx.TrackClickGuard(hitBtn)
-	addSliderIslands(ctx, reg, container, label, valueInput)
-
 	local visA1, visA2 = minAlpha, maxAlpha
 	local targetA1, targetA2 = minAlpha, maxAlpha
 	local animConn = nil
 
 	local function setFillRange(a1, a2)
-		local seq = buildRangeSequence(a1, a2)
+		local w = fillRight - fillLeft
+		if w <= 0.5 then
+			fill.Visible = false
+			return
+		end
+		fill.Position = UDim2.new(0, fillLeft, 0, 0)
+		fill.Size = UDim2.new(0, w, 1, 0)
+		local seq = buildRangeSequence(getLocalAlpha(a1), getLocalAlpha(a2))
 		if seq then
 			fillGrad.Transparency = seq
 			fill.Visible = true
@@ -5478,6 +5632,11 @@ local function buildRangeSliderElement(ctx, reg, slConfig)
 			fill.Visible = false
 		end
 	end
+
+	addSliderIslands(ctx, reg, container, label, valueInput, function(totalW, left, right)
+		fillTotalW, fillLeft, fillRight = totalW, left, right
+		setFillRange(visA1, visA2)
+	end)
 	setFillRange(minAlpha, maxAlpha)
 
 	local function applyVisual(a, b, anim)
@@ -7667,6 +7826,7 @@ local function populateSettingsTab(ctx)
 	colorsBlock:CreateColorpicker({ Name = "Outlines & Borders", Default = THEME.Outlines, Callback = function(c) ctx.UpdateTheme("Outlines", c) end })
 	colorsBlock:CreateColorpicker({ Name = "Main Text", Default = THEME.Text, Callback = function(c) ctx.UpdateTheme("Text", c) end })
 	colorsBlock:CreateColorpicker({ Name = "Subtext", Default = THEME.TextMuted, Callback = function(c) ctx.UpdateTheme("TextMuted", c) end })
+	colorsBlock:CreateColorpicker({ Name = "Curtain Void", Default = THEME.PopupCurtainColor, Callback = function(c) ctx.UpdateTheme("PopupCurtainColor", c) end })
 
 	local transBlock = createEditorBlock("Transparency", "Left")
 	transBlock:CreateSlider({ Name = "Background", Min = 0, Max = 100, Step = 1, Default = math.round(THEME.BackgroundTrans * 100), Callback = function(v) ctx.UpdateTheme("BackgroundTrans", v / 100) end })
@@ -7727,6 +7887,12 @@ local function populateSettingsTab(ctx)
 		Options = { "Off", "Only Blocks", "Only Elements", "All" },
 		Default = THEME.InternalOutlines,
 		Callback = function(opt) ctx.UpdateInternalOutlines(opt) end
+	})
+	layoutBlock:CreateDropdown({
+		Name = "Popup Curtain",
+		Options = { "Popup", "Window", "Full", "Off" },
+		Default = THEME.PopupCurtainMode,
+		Callback = function(opt) ctx.SetPopupCurtainMode(opt) end
 	})
 	layoutBlock:CreateToggle({
 		Name = "Open/Close Animation",
@@ -10724,6 +10890,7 @@ function Library.CreateWindow(arg1, arg2)
 		Outlines = { "Colors~Outlines & Borders", "Colorpicker" },
 		Text = { "Colors~Main Text", "Colorpicker" },
 		TextMuted = { "Colors~Subtext", "Colorpicker" },
+		PopupCurtainColor = { "Colors~Curtain Void", "Colorpicker" },
 		BackgroundTrans = { "Transparency~Background", "Percent" },
 		HUDTransparency = { "Transparency~HUD", "Percent" },
 		BgImageTrans = { "Transparency~Bg Image", "Percent" },
@@ -10736,6 +10903,7 @@ function Library.CreateWindow(arg1, arg2)
 		MainOutlineEnabled = { "Layout & Styles~Main GUI Outline", "Toggle" },
 		DoubleOutline = { "Layout & Styles~Double Outline", "Toggle" },
 		InternalOutlines = { "Layout & Styles~Internal Outlines", "Dropdown" },
+		PopupCurtainMode = { "Layout & Styles~Popup Curtain", "Dropdown" },
 		CloseAnimation = { "Layout & Styles~Close Animation", "Animation" },
 		OpenCloseAnimation = { "Layout & Styles~Open/Close Animation", "Toggle" },
 		ShowWatermark = { "Layout & Styles~Show Watermark", "Toggle" },
@@ -10758,6 +10926,7 @@ function Library.CreateWindow(arg1, arg2)
 	}
 
 	function Window:SetThemeOption(key, value)
+		if key == "PopupCurtainMode" then return ctx.SetPopupCurtainMode(value) end
 		if key == "OpenKeybind" then return self:SetOpenKeybind(value) end
 		if key == "RadialKeybind" then return self:SetRadialKeybind(value) end
 		if key == "RadialMenu" or key == "RadialEnabled" then return self:SetRadialEnabled(value == true) end
@@ -10817,6 +10986,14 @@ function Library.CreateWindow(arg1, arg2)
 
 	function Window:SetHUDTransparency(value)
 		return self:SetThemeOption("HUDTransparency", value)
+	end
+
+	function Window:SetPopupCurtainMode(mode)
+		return ctx.SetPopupCurtainMode(mode)
+	end
+
+	function Window:GetPopupCurtainMode()
+		return ctx.GetPopupCurtainMode()
 	end
 
 	searchContainer.Visible = initFlags.SearchBar
