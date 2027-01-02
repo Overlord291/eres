@@ -4234,62 +4234,6 @@ local function addSliderIslands(ctx, reg, container, nameLbl, valueBox)
 	ctx.TrackConnection(nameLbl:GetPropertyChangedSignal("Font"):Connect(layout))
 	reg.RegisterSync(layout)
 	task.defer(layout)
-	return namePill, valPill
-end
-
-local function createSliderFillSegments(ctx, container, count)
-	local segments = {}
-	for i = 1, count do
-		local part = Instance.new("Frame")
-		part.Name = "SliderFillSegment" .. i
-		part.AnchorPoint = Vector2.new(0, 0)
-		part.Position = UDim2.new(0, 0, 0, 0)
-		part.Size = UDim2.new(0, 0, 1, 0)
-		part.BorderSizePixel = 0
-		part.ZIndex = 2
-		part.Visible = false
-		part.Parent = container
-		ctx.ApplyTheme(part, "Accent", "BackgroundColor3")
-		local corner = Instance.new("UICorner")
-		corner.Parent = part
-		ctx.RegisterCorner(corner, "Element")
-		segments[i] = part
-	end
-	return segments
-end
-
-local function updateSliderFillSegments(container, segments, pills, startAlpha, endAlpha)
-	local width = container.AbsoluteSize.X
-	if width <= 0 then return end
-	local left = math.clamp(startAlpha, 0, 1) * width
-	local right = math.clamp(endAlpha, 0, 1) * width
-	local cuts = {}
-	for _, pill in ipairs(pills) do
-		if pill and pill.Parent then
-			local a = pill.AbsolutePosition.X - container.AbsolutePosition.X
-			local b = a + pill.AbsoluteSize.X
-			if b > left and a < right then
-				table.insert(cuts, { math.max(left, a), math.min(right, b) })
-			end
-		end
-	end
-	table.sort(cuts, function(a, b) return a[1] < b[1] end)
-	local ranges, cursor = {}, left
-	for _, cut in ipairs(cuts) do
-		if cut[1] > cursor then table.insert(ranges, { cursor, cut[1] }) end
-		cursor = math.max(cursor, cut[2])
-	end
-	if cursor < right then table.insert(ranges, { cursor, right }) end
-	for i, part in ipairs(segments) do
-		local range = ranges[i]
-		if range and range[2] - range[1] > 0.5 then
-			part.Position = UDim2.new(0, range[1], 0, 0)
-			part.Size = UDim2.new(0, range[2] - range[1], 1, 0)
-			part.Visible = true
-		else
-			part.Visible = false
-		end
-	end
 end
 
 local function makeArrowBox(ctx, parent, z)
@@ -4477,7 +4421,7 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 	local isOpen = false
 	local animToken = 0
 	local isAnimatingPopup = false
-	local dropPopup, popupBackdrop, dropClip, headerBar, searchClickCatcher, searchBox, arrowCloseBtn, headerArrow, headerIcon, headerText, dividerLine, scroll, scrollLayout, scrollPad, noResultsLabel
+	local dropPopup, dropClip, headerBar, searchClickCatcher, searchBox, arrowCloseBtn, headerArrow, headerIcon, headerText, dividerLine, scroll, scrollLayout, scrollPad, noResultsLabel
 	local optionRows = {}
 	local optionConns = {}
 	local popupZLayers = {}
@@ -4842,31 +4786,17 @@ local function buildDropdownElement(ctx, reg, dropConfig)
 		dropPopup.Parent = ctx.PopupContainer
 		dropPopup.BackgroundTransparency = 1
 
-		popupBackdrop = Instance.new("Frame")
-		popupBackdrop.Name = "PopupBackdrop"
-		popupBackdrop.Size = UDim2.fromScale(1, 1)
-		popupBackdrop.BorderSizePixel = 0
-		popupBackdrop.BackgroundTransparency = 0
-		popupBackdrop.ZIndex = 100001
-		popupBackdrop.Parent = dropPopup
-		ctx.ApplyTheme(popupBackdrop, "Card", "BackgroundColor3")
-		local backdropCorner = Instance.new("UICorner")
-		backdropCorner.Parent = popupBackdrop
-		ctx.RegisterCorner(backdropCorner, "Element")
-		addZ(popupBackdrop, 0)
-
 		local tint = Instance.new("Frame")
-		tint.Name = "PopupElementSurface"
 		tint.Size = UDim2.fromScale(1, 1)
 		tint.BorderSizePixel = 0
-		tint.ZIndex = 100002
+		tint.ZIndex = 100001
 		tint.Parent = dropPopup
 		ctx.ApplyTheme(tint, "Element", "BackgroundColor3")
 		ctx.ApplyTheme(tint, "ElementTrans", "BackgroundTransparency")
 		local tintCorner = Instance.new("UICorner")
 		tintCorner.Parent = tint
 		ctx.RegisterCorner(tintCorner, "Element")
-		addZ(tint, 1)
+		addZ(tint, 0)
 		ctx.TrackClickGuard(dropPopup)
 		popupRecord.Popup = dropPopup
 
@@ -5215,7 +5145,39 @@ local function buildSliderElement(ctx, reg, slConfig)
 	local container = createElementBase(ctx, reg.Container, 24, "Always", "Element", "ElementTrans")
 	container.Name = "SliderContainer"
 
-	local fillSegments = createSliderFillSegments(ctx, container, 3)
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.Position = UDim2.fromScale(0, 0)
+	fill.BorderSizePixel = 0
+	fill.ZIndex = 2
+	fill.Parent = container
+	ctx.ApplyTheme(fill, "Accent", "BackgroundColor3")
+	local fillCorner = Instance.new("UICorner")
+	fillCorner.Parent = fill
+	ctx.RegisterCorner(fillCorner, "Element")
+
+	local fillGrad = Instance.new("UIGradient")
+	fillGrad.Rotation = 0
+	fillGrad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(0.4995, 0),
+		NumberSequenceKeypoint.new(0.5005, 1),
+		NumberSequenceKeypoint.new(1, 1)
+	})
+	fillGrad.Parent = fill
+
+	local function getFillOffset(alpha)
+		if alpha <= 0 then
+			return Vector2.new(-0.502, 0)
+		elseif alpha >= 1 then
+			return Vector2.new(0.502, 0)
+		end
+		return Vector2.new(alpha - 0.5, 0)
+	end
+
+	local initAlpha = math.clamp((default - min) / span, 0, 1)
+	fillGrad.Offset = getFillOffset(initAlpha)
+	fill.Visible = (initAlpha > 0)
 
 	local label = Instance.new("TextLabel")
 	label.Size = UDim2.new(1, -68, 1, 0)
@@ -5254,15 +5216,7 @@ local function buildSliderElement(ctx, reg, slConfig)
 	hitBtn.ZIndex = 4
 	hitBtn.Parent = container
 	ctx.TrackClickGuard(hitBtn)
-	local namePill, valuePill = addSliderIslands(ctx, reg, container, label, valueInput)
-	local function updateFill(alpha)
-		updateSliderFillSegments(container, fillSegments, { namePill, valuePill }, 0, alpha)
-	end
-	local initAlpha = math.clamp((default - min) / span, 0, 1)
-	updateFill(initAlpha)
-	ctx.TrackConnection(namePill:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() updateFill(math.clamp((currentValue - min) / span, 0, 1)) end))
-	ctx.TrackConnection(valuePill:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() updateFill(math.clamp((currentValue - min) / span, 0, 1)) end))
-	ctx.TrackConnection(container:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() updateFill(math.clamp((currentValue - min) / span, 0, 1)) end))
+	addSliderIslands(ctx, reg, container, label, valueInput)
 
 	local fillVisToken = 0
 	local function applyVisual(val, anim)
@@ -5270,7 +5224,23 @@ local function buildSliderElement(ctx, reg, slConfig)
 		valueInput.Text = formatVal(val)
 		fillVisToken = fillVisToken + 1
 		local token = fillVisToken
-		updateFill(alpha)
+		local targetOffset = getFillOffset(alpha)
+		if alpha > 0 then
+			fill.Visible = true
+		end
+		if anim then
+			local tw = ctx.PlayTween(fillGrad, T_SLIDER, { Offset = targetOffset })
+			if alpha <= 0 then
+				tw.Completed:Once(function()
+					if token == fillVisToken and fill.Parent and math.clamp((currentValue - min) / span, 0, 1) <= 0 then
+						fill.Visible = false
+					end
+				end)
+			end
+		else
+			fillGrad.Offset = targetOffset
+			fill.Visible = (alpha > 0)
+		end
 	end
 
 	local function updateSliderFromX(posX)
@@ -5399,8 +5369,61 @@ local function buildRangeSliderElement(ctx, reg, slConfig)
 	local minAlpha = math.clamp((curMin - min) / span, 0, 1)
 	local maxAlpha = math.clamp((curMax - min) / span, 0, 1)
 
-	local fillSegments = createSliderFillSegments(ctx, container, 3)
+	local fill = Instance.new("Frame")
+	fill.Position = UDim2.fromScale(0, 0)
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BorderSizePixel = 0
+	fill.ZIndex = 2
+	fill.Parent = container
+	ctx.ApplyTheme(fill, "Accent", "BackgroundColor3")
+	local fillC = Instance.new("UICorner")
+	fillC.Parent = fill
+	ctx.RegisterCorner(fillC, "Element")
 
+	local fillGrad = Instance.new("UIGradient")
+	fillGrad.Rotation = 0
+	fillGrad.Parent = fill
+
+	local function buildRangeSequence(a1, a2)
+		local eps = 0.0008
+		if a2 <= a1 + 1e-4 then
+			return nil
+		end
+		if a1 <= eps and a2 >= 1 - eps then
+			return NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0),
+				NumberSequenceKeypoint.new(1, 0)
+			})
+		elseif a1 <= eps then
+			local t1 = math.max(0, a2 - eps)
+			local t2 = math.min(1, a2 + eps)
+			local kps = { NumberSequenceKeypoint.new(0, 0) }
+			if t1 > 0 then table.insert(kps, NumberSequenceKeypoint.new(t1, 0)) end
+			if t2 < 1 then table.insert(kps, NumberSequenceKeypoint.new(t2, 1)) end
+			table.insert(kps, NumberSequenceKeypoint.new(1, 1))
+			return NumberSequence.new(kps)
+		elseif a2 >= 1 - eps then
+			local t1 = math.max(0, a1 - eps)
+			local t2 = math.min(1, a1 + eps)
+			local kps = { NumberSequenceKeypoint.new(0, 1) }
+			if t1 > 0 then table.insert(kps, NumberSequenceKeypoint.new(t1, 1)) end
+			if t2 < 1 then table.insert(kps, NumberSequenceKeypoint.new(t2, 0)) end
+			table.insert(kps, NumberSequenceKeypoint.new(1, 0))
+			return NumberSequence.new(kps)
+		else
+			local t1 = math.max(0, a1 - eps)
+			local t2 = math.min(a2, a1 + eps)
+			local t3 = math.max(t2, a2 - eps)
+			local t4 = math.min(1, a2 + eps)
+			local kps = { NumberSequenceKeypoint.new(0, 1) }
+			if t1 > 0 then table.insert(kps, NumberSequenceKeypoint.new(t1, 1)) end
+			if t2 > t1 then table.insert(kps, NumberSequenceKeypoint.new(t2, 0)) end
+			if t3 > t2 then table.insert(kps, NumberSequenceKeypoint.new(t3, 0)) end
+			if t4 > t3 and t4 < 1 then table.insert(kps, NumberSequenceKeypoint.new(t4, 1)) end
+			table.insert(kps, NumberSequenceKeypoint.new(1, 1))
+			return NumberSequence.new(kps)
+		end
+	end
 
 	local label = Instance.new("TextLabel")
 	label.Size = UDim2.new(1, -92, 1, 0)
@@ -5439,19 +5462,22 @@ local function buildRangeSliderElement(ctx, reg, slConfig)
 	hitBtn.ZIndex = 4
 	hitBtn.Parent = container
 	ctx.TrackClickGuard(hitBtn)
-	local namePill, valuePill = addSliderIslands(ctx, reg, container, label, valueInput)
+	addSliderIslands(ctx, reg, container, label, valueInput)
 
 	local visA1, visA2 = minAlpha, maxAlpha
 	local targetA1, targetA2 = minAlpha, maxAlpha
 	local animConn = nil
 
 	local function setFillRange(a1, a2)
-		updateSliderFillSegments(container, fillSegments, { namePill, valuePill }, a1, a2)
+		local seq = buildRangeSequence(a1, a2)
+		if seq then
+			fillGrad.Transparency = seq
+			fill.Visible = true
+		else
+			fill.Visible = false
+		end
 	end
 	setFillRange(minAlpha, maxAlpha)
-	ctx.TrackConnection(namePill:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() setFillRange(visA1, visA2) end))
-	ctx.TrackConnection(valuePill:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() setFillRange(visA1, visA2) end))
-	ctx.TrackConnection(container:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() setFillRange(visA1, visA2) end))
 
 	local function applyVisual(a, b, anim)
 		local a1 = math.clamp((a - min) / span, 0, 1)
@@ -5466,7 +5492,7 @@ local function buildRangeSliderElement(ctx, reg, slConfig)
 		end
 		if not animConn then
 			animConn = RS.RenderStepped:Connect(function(dt)
-				if not container.Parent then
+				if not fill.Parent then
 					if animConn then animConn:Disconnect(); animConn = nil end
 					return
 				end
